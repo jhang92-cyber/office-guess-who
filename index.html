@@ -6,7 +6,8 @@
 <title>辦公室猜猜我是誰</title>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <style>
-:root{--bg:#0f1b3d;--card:#1d2c5c;--gold:#f5c542;--tx:#f3f5ff}
+:root{--bg:#0f1b3d;--card:#1d2c5c;--gold:#f5c542;--tx:#f3f5ff;--ti:#2c62cd;--to:#1a3e96;--th:#6fa3ee55;--tl:#163480;--ts:#12306f;--st:#e85a5a;--stt:#ff8a8a}
+body[data-c=red]{--ti:#cc3a46;--to:#8c202c;--th:#f08c8c55;--tl:#64161f;--ts:#5a121c;--st:#2f6fe0;--stt:#5a8cf0}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,"PingFang TC","Noto Sans TC",sans-serif}
 #app{max-width:1240px;margin:0 auto;padding:12px}
@@ -26,7 +27,7 @@ input,select{background:#fff;color:#111;border:0;border-radius:10px;padding:10px
 .mine-box{display:flex;gap:14px;align-items:center}
 .mine{position:relative;padding-bottom:10px;flex:none}
 .mine img{width:56px;display:block;border-radius:5px}
-.mine::after{content:"";position:absolute;left:-6px;right:-6px;bottom:0;height:10px;background:#e85a5a;border-top:3px solid #ff8a8a;border-radius:5px}
+.mine::after{content:"";position:absolute;left:-6px;right:-6px;bottom:0;height:10px;background:var(--st);border-top:3px solid var(--stt);border-radius:5px}
 @media(min-width:900px){.mine-box{flex-direction:column;text-align:center}.mine img{width:150px}}
 .lobby{max-width:960px;margin:0 auto}
 .tag{display:inline-block;background:#5a78dc;color:#fff;border-radius:15px;padding:5px 12px;font-size:13px;font-weight:700;margin-bottom:6px}
@@ -39,17 +40,24 @@ input,select{background:#fff;color:#111;border:0;border-radius:10px;padding:10px
 .rn{font-size:12px;color:var(--gold)}
 .rt{font-size:18px;font-weight:700;margin:2px 0}
 button.sm{padding:4px 10px;font-size:12px;margin:0 0 0 8px}
+.top{display:flex;align-items:center;justify-content:space-between}
+button.dot{padding:0;margin:0 10px 0 0;width:26px;height:26px;border-radius:50%;background:#2c62cd;vertical-align:middle}
+button.dot.r{background:#cc3a46;margin-right:0}
+button.dot.on{box-shadow:0 0 0 3px var(--gold)}
+.ctop{margin-right:6px}
+.cbox{display:none}
+@media(min-width:900px){.ctop{display:none}.cbox{display:flex;align-items:center;gap:14px}}
 /* ===== 架子 ===== */
-.tray{background:#2c62cd;border:7px solid #1a3e96;border-radius:22px;padding:12px 10px 8px;box-shadow:inset 0 6px 0 #6fa3ee55}
+.tray{background:var(--ti);border:7px solid var(--to);border-radius:22px;padding:12px 10px 8px;box-shadow:inset 0 6px 0 var(--th)}
 .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
 @media(min-width:600px){.grid{grid-template-columns:repeat(6,1fr);gap:8px}}
 .slot{position:relative;padding-bottom:8px}
-.slot::after{content:"";position:absolute;left:-4px;right:-4px;bottom:0;height:14px;background:#163480;border-radius:5px}
+.slot::after{content:"";position:absolute;left:-4px;right:-4px;bottom:0;height:14px;background:var(--tl);border-radius:5px}
 /* ===== 牌（翻轉動畫） ===== */
 .card{position:relative;z-index:1;aspect-ratio:1792/2304;perspective:800px;cursor:pointer;container-type:inline-size;-webkit-tap-highlight-color:transparent;border-radius:8px}
 .inner{position:absolute;inset:0;transform-style:preserve-3d;transition:transform .55s cubic-bezier(.4,.2,.2,1)}
 .card.f .inner{transform:rotateY(180deg)}
-.face{position:absolute;inset:0;border-radius:8px;overflow:hidden;backface-visibility:hidden;-webkit-backface-visibility:hidden;box-shadow:2px 3px 0 #12306f}
+.face{position:absolute;inset:0;border-radius:8px;overflow:hidden;backface-visibility:hidden;-webkit-backface-visibility:hidden;box-shadow:2px 3px 0 var(--ts)}
 .face img{width:100%;height:100%;object-fit:cover;display:block}
 /* 牌背：之後要換圖案，改這一塊 .back 就好 */
 .back{transform:rotateY(180deg);background:repeating-linear-gradient(135deg,#12204e 0 6px,#1a2c68 6px 12px);border:3px solid var(--gold);display:flex;align-items:center;justify-content:center}
@@ -99,6 +107,8 @@ const CH=[
 const S={phase:'lobby',mine:null,oppReady:false,turn:null,sub:'',q:null,log:[],msg:'',sel:null,flip:new Set(),end:null,
  nick:'',oppNick:'',rooms:null,creating:null,roomName:'',hostRoom:null,roomTitle:'',hostReady:false,joining:false};
 try{S.nick=localStorage.getItem('ogw_nick')||''}catch(e){}
+S.color='blue';try{if(localStorage.getItem('ogw_color')==='red')S.color='red'}catch(e){}
+document.body.dataset.c=S.color;
 let peer=null,conn=null,isHost=false,lobbyPeer=null,probeTimer=null,pc=0,res=[],pending=0;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -239,6 +249,15 @@ function cc(i,el){
  if(S.flip.has(i)){S.flip.delete(i)}else{S.flip.add(i)}
  el.classList.toggle('f');
 }
+/* ===== 架子顏色 ===== */
+function dots(){
+ return `<span class="sw"><button class="dot${S.color==='blue'?' on':''}" data-c="blue" onclick="setColor('blue')" aria-label="藍色"></button><button class="dot r${S.color==='red'?' on':''}" data-c="red" onclick="setColor('red')" aria-label="紅色"></button></span>`;
+}
+function setColor(c){
+ S.color=c;document.body.dataset.c=c;try{localStorage.setItem('ogw_color',c)}catch(e){}
+ document.querySelectorAll('.dot').forEach(b=>b.classList.toggle('on',b.dataset.c===c));
+ const l=$('#clabel');if(l)l.textContent='已選：'+(c==='red'?'紅色':'藍色');
+}
 /* ===== 大廳畫面 ===== */
 function drawRooms(){
  const el=$('#roomsBox');if(!el)return;
@@ -276,10 +295,10 @@ function panel(){
 }
 function render(){
  const wrap=side=>`<div class="wrap"><div class="side">${side}</div>${grid()}</div>`;
- let h='<h1>🕵️ 辦公室猜猜我是誰</h1>'+(S.phase==='lobby'?'':`<div class="hint">你：${esc(S.nick)}　對手：${esc(S.oppNick)}</div>`);
+ let h='<div class="top"><h1>🕵️ 辦公室猜猜我是誰</h1>'+(S.phase==='lobby'?'':`<span class="ctop">${dots()}</span>`)+'</div>'+(S.phase==='lobby'?'':`<div class="hint">你：${esc(S.nick)}　對手：${esc(S.oppNick)}</div><div class="box cbox"><span>架子顏色</span>${dots()}</div>`);
  const msg=S.msg?`<div class="hint">${S.msg}</div>`:'';
  if(S.phase==='lobby'){
-  h+=`<div class="lobby"><div class="tag">1 對 1 對戰・每間 2 人</div><div class="box"><div class="hint">你的暱稱</div><input id="nick" maxlength="10" placeholder="例如：小華" value="${esc(S.nick)}" oninput="saveNick(this.value)" style="width:100%"><div class="hint" id="lobbymsg" style="color:#ffb3b3">${esc(S.msg)}</div></div><div id="roomsBox"></div></div>`;
+  h+=`<div class="lobby"><div class="tag">1 對 1 對戰・每間 2 人</div><div class="box"><div class="hint">你的暱稱</div><input id="nick" maxlength="10" placeholder="例如：小華" value="${esc(S.nick)}" oninput="saveNick(this.value)" style="width:100%"><div class="hint" id="lobbymsg" style="color:#ffb3b3">${esc(S.msg)}</div></div><div class="box"><div class="hint">你的架子顏色</div><div style="margin:8px 0">${dots()}<span id="clabel" style="margin-left:14px">已選：${S.color==='red'?'紅色':'藍色'}</span></div><div class="hint">只有你自己看得到，不影響對手</div></div><div id="roomsBox"></div></div>`;
  }else if(S.phase==='pick'){
   h=wrap(h+`<div class="box"><div class="big">選你的秘密角色</div>${S.mine===null?'<div class="hint">點架子上的一張牌，再按確定</div><button onclick="confirmPick()" '+(S.sel===null?'disabled':'')+'>確定選他</button>':'<div class="hint">已選「'+CH[S.mine].n+'」，等對方選好⋯</div>'}${msg}</div>`);
  }else if(S.phase==='play'){
