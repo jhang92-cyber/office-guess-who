@@ -28,6 +28,17 @@ input,select{background:#fff;color:#111;border:0;border-radius:10px;padding:10px
 .mine img{width:56px;display:block;border-radius:5px}
 .mine::after{content:"";position:absolute;left:-6px;right:-6px;bottom:0;height:10px;background:#e85a5a;border-top:3px solid #ff8a8a;border-radius:5px}
 @media(min-width:900px){.mine-box{flex-direction:column;text-align:center}.mine img{width:150px}}
+.lobby{max-width:960px;margin:0 auto}
+.tag{display:inline-block;background:#5a78dc;color:#fff;border-radius:15px;padding:5px 12px;font-size:13px;font-weight:700;margin-bottom:6px}
+.rhead{display:flex;justify-content:space-between;align-items:center;margin:14px 2px 8px}
+.rooms{display:grid;gap:8px}
+@media(min-width:700px){.rooms{grid-template-columns:1fr 1fr}}
+.room{background:var(--card);border-radius:12px;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.room.full{opacity:.5}
+.room.create{border:2px solid var(--gold);display:block}
+.rn{font-size:12px;color:var(--gold)}
+.rt{font-size:18px;font-weight:700;margin:2px 0}
+button.sm{padding:4px 10px;font-size:12px;margin:0 0 0 8px}
 /* ===== 架子 ===== */
 .tray{background:#2c62cd;border:7px solid #1a3e96;border-radius:22px;padding:12px 10px 8px;box-shadow:inset 0 6px 0 #6fa3ee55}
 .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
@@ -85,33 +96,100 @@ const CH=[
  P('CHENG-YIN',['長髮','穿白色'])
 ];
 /* ===== 狀態與連線 ===== */
-const S={phase:'lobby',mine:null,oppReady:false,turn:null,sub:'',q:null,log:[],msg:'',sel:null,flip:new Set(),end:null};
-let peer,conn,isHost=false,code='';
+const S={phase:'lobby',mine:null,oppReady:false,turn:null,sub:'',q:null,log:[],msg:'',sel:null,flip:new Set(),end:null,
+ nick:'',oppNick:'',rooms:null,creating:null,roomName:'',hostRoom:null,roomTitle:'',hostReady:false,joining:false};
+try{S.nick=localStorage.getItem('ogw_nick')||''}catch(e){}
+let peer=null,conn=null,isHost=false,lobbyPeer=null,probeTimer=null,pc=0,res=[],pending=0;
 const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const send=o=>{if(conn&&conn.open)conn.send(o)};
-function setup(c){
- conn=c;
- const go=()=>{S.phase='pick';S.msg='';render()};
- c.on('open',go);if(c.open)go();
- c.on('data',onMsg);
- c.on('close',()=>{if(S.phase!=='over'){S.msg='對方已離線';render()}});
+const ID=n=>'ogw2-r'+n;
+const ROOMS=6;
+/* --- 大廳：逐間「敲門」看房間狀態 --- */
+function startLobby(){
+ if(lobbyPeer)return;
+ if(typeof Peer==='undefined'){S.msg='連線元件載入失敗，請檢查網路後重新整理';render();return}
+ lobbyPeer=new Peer();
+ lobbyPeer.on('open',()=>{probeAll();probeTimer=setInterval(probeAll,5000)});
+ lobbyPeer.on('error',e=>{
+  if(e.type==='peer-unavailable'){const m=/ogw2-r(\d)/.exec(e.message||'');if(m)probeDone(+m[1],{st:'empty'},pc);return}
+  S.msg='無法連線到連線服務，請檢查網路';if(S.phase==='lobby'&&!S.creating)render();
+ });
 }
-function create(){
- if(peer)peer.destroy();
- const L='ABCDEFGHJKMNPQRSTUVWXYZ';
- code=Array.from({length:4},()=>L[Math.random()*L.length|0]).join('');
- isHost=true;peer=new Peer('ogw-'+code);
- peer.on('open',()=>{S.msg='房間代碼：'+code+'（把代碼告訴對方，等他加入）';render()});
- peer.on('connection',c=>{if(!conn)setup(c)});
- peer.on('error',e=>{S.msg=e.type==='unavailable-id'?'代碼重複，請再按一次':'連線錯誤：'+e.type;render()});
+function stopLobby(){
+ clearInterval(probeTimer);probeTimer=null;pc++;
+ if(lobbyPeer){try{lobbyPeer.destroy()}catch(e){}lobbyPeer=null}
 }
-function join(){
- const v=$('#code').value.trim().toUpperCase();if(!v)return;
- if(peer)peer.destroy();
- isHost=false;peer=new Peer();
- peer.on('open',()=>setup(peer.connect('ogw-'+v,{reliable:true})));
- peer.on('error',e=>{S.msg=e.type==='peer-unavailable'?'找不到這個房間，請確認代碼':'連線錯誤：'+e.type;render()});
- S.msg='連線中…';render();
+function probeAll(){
+ if(!lobbyPeer||!lobbyPeer.open||S.phase!=='lobby'||S.hostRoom||S.joining)return;
+ const cyc=++pc;res=[];pending=ROOMS;
+ for(let n=1;n<=ROOMS;n++){
+  const c=lobbyPeer.connect(ID(n),{reliable:true});let done=false;
+  const fin=v=>{if(done)return;done=true;probeDone(n,v,cyc);try{c.close()}catch(e){}};
+  c.on('open',()=>c.send({k:'probe'}));
+  c.on('data',m=>{if(m&&m.k==='info')fin({st:m.count>=2?'full':'wait',name:String(m.name||'').slice(0,12),host:String(m.host||'').slice(0,10)})});
+ }
+ setTimeout(()=>{if(cyc!==pc)return;for(let n=1;n<=ROOMS;n++)if(!res[n])probeDone(n,{st:'empty'},cyc)},3500);
+}
+function probeDone(n,v,cyc){
+ if(cyc!==pc||res[n])return;res[n]=v;
+ if(--pending===0){S.rooms=res.slice(1);if(!S.creating)drawRooms()}
+}
+function saveNick(v){
+ S.nick=v;try{localStorage.setItem('ogw_nick',v)}catch(e){}
+ if(S.msg){S.msg='';const m=$('#lobbymsg');if(m)m.textContent=''}
+}
+function needNick(){
+ if(S.nick.trim())return true;
+ S.msg='請先輸入暱稱';render();const i=$('#nick');if(i)i.focus();return false;
+}
+function openCreate(n){if(!needNick())return;S.creating=n;S.roomName='';drawRooms();const i=$('#rname');if(i)i.focus()}
+function cancelCreate(){S.creating=null;drawRooms()}
+function backToLobby(msg){
+ S.joining=false;S.hostRoom=null;S.hostReady=false;S.creating=null;S.msg=msg||'';S.rooms=null;
+ if(peer){try{peer.destroy()}catch(e){}peer=null}conn=null;
+ startLobby();render();
+}
+function cancelHost(){backToLobby('')}
+function onClose(){if(S.phase!=='over'){S.msg='對方已離線，請重新整理回到大廳';render()}}
+function enterPick(){S.phase='pick';S.msg='';S.joining=false;render()}
+/* --- 房主：用固定代號建立房間，等人來敲門或加入 --- */
+function startHost(n){
+ const nick=S.nick.trim().slice(0,10),name=(S.roomName||'').trim().slice(0,12)||nick+'的房間';
+ stopLobby();isHost=true;S.hostRoom=n;S.roomTitle=name;S.hostReady=false;S.creating=null;S.msg='';
+ peer=new Peer(ID(n));
+ peer.on('open',()=>{S.hostReady=true;drawRooms()});
+ peer.on('connection',c=>{
+  c.on('data',m=>{
+   if(conn&&c===conn){onMsg(m);return}
+   if(!m)return;
+   if(m.k==='probe')c.send({k:'info',name,host:nick,count:(conn&&conn.open)?2:1});
+   else if(m.k==='join'){
+    if(conn&&conn.open){c.send({k:'full'});return}
+    conn=c;S.oppNick=String(m.nick||'').slice(0,10);c.on('close',onClose);
+    c.send({k:'ok',host:nick});enterPick();
+   }
+  });
+ });
+ peer.on('error',e=>backToLobby(e.type==='unavailable-id'?'這間剛被占用，請選別的房間':'連線錯誤：'+e.type));
+ drawRooms();
+}
+/* --- 加入者 --- */
+function joinRoom(n){
+ if(!needNick())return;
+ stopLobby();isHost=false;S.joining=true;drawRooms();
+ peer=new Peer();
+ peer.on('open',()=>{
+  const c=peer.connect(ID(n),{reliable:true});
+  c.on('open',()=>c.send({k:'join',nick:S.nick.trim().slice(0,10)}));
+  c.on('data',m=>{
+   if(conn&&c===conn){onMsg(m);return}
+   if(!m)return;
+   if(m.k==='ok'){conn=c;S.oppNick=String(m.host||'').slice(0,10);c.on('close',onClose);enterPick()}
+   else if(m.k==='full')backToLobby('這間剛被占用，請選別的房間');
+  });
+ });
+ peer.on('error',e=>backToLobby(e.type==='peer-unavailable'?'房間已關閉，請重新選擇':'連線錯誤：'+e.type));
 }
 /* ===== 遊戲流程 ===== */
 function confirmPick(){
@@ -161,6 +239,20 @@ function cc(i,el){
  if(S.flip.has(i)){S.flip.delete(i)}else{S.flip.add(i)}
  el.classList.toggle('f');
 }
+/* ===== 大廳畫面 ===== */
+function drawRooms(){
+ const el=$('#roomsBox');if(!el)return;
+ if(S.hostRoom){el.innerHTML=`<div class="box"><div class="big">${S.hostReady?'等待對手加入（1/2）':'建立房間中⋯'}</div><div style="margin:6px 0">房間 ${S.hostRoom}・${esc(S.roomTitle)}</div><div class="hint">請同事打開同一個網址，在大廳按「加入」</div><button class="g" onclick="cancelHost()">取消房間</button></div>`;return}
+ if(S.joining){el.innerHTML='<div class="box">加入中⋯</div>';return}
+ if(!S.rooms){el.innerHTML='<div class="box hint">正在查看房間⋯</div>';return}
+ el.innerHTML=`<div class="rhead"><b>選一個房間</b><span class="hint">每 5 秒自動更新<button class="g sm" onclick="probeAll()">更新</button></span></div><div class="rooms">`+S.rooms.map((r,i)=>roomHTML(r,i+1)).join('')+'</div>';
+}
+function roomHTML(r,n){
+ if(S.creating===n)return `<div class="room create"><div class="big" style="font-size:15px">房間 ${n}・建立房間</div><div class="hint" style="margin-top:8px">房間名稱（最多 12 字）</div><input id="rname" maxlength="12" value="${esc(S.roomName)}" placeholder="例如：午休來戰" style="width:100%" oninput="S.roomName=this.value;$('#cnt').textContent=this.value.length+'/12'"><div class="hint" style="text-align:right"><span id="cnt">${S.roomName.length}/12</span></div><button onclick="startHost(${n})">建立並等待</button><button class="g" onclick="cancelCreate()">取消</button></div>`;
+ if(r.st==='empty')return `<div class="room"><div><div class="rn">房間 ${n}</div><div class="rt">空位</div><div class="hint">點「建立」幫房間取名字</div></div><button class="g" onclick="openCreate(${n})">建立</button></div>`;
+ const full=r.st==='full';
+ return `<div class="room${full?' full':''}"><div><div class="rn">房間 ${n}</div><div class="rt">${esc(r.name)}</div><div class="hint">房主：${esc(r.host)}・${full?'遊戲中（2/2）':'等待對手（1/2）'}</div></div>${full?'<span class="hint">已滿</span>':`<button onclick="joinRoom(${n})">加入</button>`}</div>`;
+}
 /* ===== 畫面 ===== */
 function grid(){
  return '<div class="tray'+(S.sub==='guess'?' guessing':'')+'"><div class="grid">'+CH.map((c,i)=>`<div class="slot"><div class="card ${S.flip.has(i)?'f':''} ${S.phase==='pick'&&S.sel===i?'s':''}" onclick="cc(${i},this)"><div class="inner"><div class="face"><img src="${c.img}" alt="${c.n}"></div><div class="face back"><b>?</b></div></div></div></div>`).join('')+'</div></div>';
@@ -184,11 +276,10 @@ function panel(){
 }
 function render(){
  const wrap=side=>`<div class="wrap"><div class="side">${side}</div>${grid()}</div>`;
- let h='<h1>🕵️ 辦公室猜猜我是誰</h1>';
+ let h='<h1>🕵️ 辦公室猜猜我是誰</h1>'+(S.phase==='lobby'?'':`<div class="hint">你：${esc(S.nick)}　對手：${esc(S.oppNick)}</div>`);
  const msg=S.msg?`<div class="hint">${S.msg}</div>`:'';
  if(S.phase==='lobby'){
-  h+=`<div class="box"><button onclick="create()">建立房間</button><div style="margin:10px 0 4px">或輸入對方給你的代碼：</div>
-  <input id="code" maxlength="4" size="6" placeholder="ABCD" style="text-transform:uppercase"><button class="g" onclick="join()">加入</button>${msg}</div>`;
+  h+=`<div class="lobby"><div class="tag">1 對 1 對戰・每間 2 人</div><div class="box"><div class="hint">你的暱稱</div><input id="nick" maxlength="10" placeholder="例如：小華" value="${esc(S.nick)}" oninput="saveNick(this.value)" style="width:100%"><div class="hint" id="lobbymsg" style="color:#ffb3b3">${esc(S.msg)}</div></div><div id="roomsBox"></div></div>`;
  }else if(S.phase==='pick'){
   h=wrap(h+`<div class="box"><div class="big">選你的秘密角色</div>${S.mine===null?'<div class="hint">點架子上的一張牌，再按確定</div><button onclick="confirmPick()" '+(S.sel===null?'disabled':'')+'>確定選他</button>':'<div class="hint">已選「'+CH[S.mine].n+'」，等對方選好⋯</div>'}${msg}</div>`);
  }else if(S.phase==='play'){
@@ -197,8 +288,9 @@ function render(){
   h=wrap(h)+`<div class="ov"><div class="box"><div class="big">${S.end.win?'🎉 你贏了':'😵 你輸了'}</div><p>${S.end.text}</p><button onclick="location.reload()">再玩一局</button></div></div>`;
  }
  $('#app').innerHTML=h;
+ if(S.phase==='lobby')drawRooms();
 }
-render();
+render();startLobby();
 </script>
 </body>
 </html>
