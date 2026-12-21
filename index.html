@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>辦公室猜猜我是誰</title>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+:root{--bg:#0f1b3d;--card:#1d2c5c;--gold:#f5c542;--tx:#f3f5ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,"PingFang TC","Noto Sans TC",sans-serif}
+#app{max-width:1240px;margin:0 auto;padding:12px}
+h1{color:var(--gold);font-size:22px;margin:6px 0 10px}
+button{background:var(--gold);color:#1a1a1a;border:0;border-radius:10px;padding:10px 14px;font-size:15px;font-weight:700;margin:3px 3px 3px 0}
+button:disabled{opacity:.4}
+button.g{background:#34457a;color:var(--tx)}
+input,select{background:#fff;color:#111;border:0;border-radius:10px;padding:10px;font-size:15px;margin:3px 3px 3px 0;max-width:100%}
+.box{background:var(--card);border-radius:12px;padding:12px;margin:10px 0}
+.log{font-size:13px;color:#b9c3ee;line-height:1.6}
+.big{font-size:20px;font-weight:800;color:var(--gold)}
+.hint{color:#b9c3ee;font-size:13px}
+.ov{position:fixed;inset:0;background:#000b;display:flex;align-items:center;justify-content:center;padding:20px;z-index:9}
+.ov .box{max-width:360px;text-align:center}
+.wrap{display:block}
+@media(min-width:900px){.wrap{display:grid;grid-template-columns:330px 1fr;gap:20px;align-items:start}.side{position:sticky;top:12px}}
+.mine-box{display:flex;gap:14px;align-items:center}
+.mine{position:relative;padding-bottom:10px;flex:none}
+.mine img{width:56px;display:block;border-radius:5px}
+.mine::after{content:"";position:absolute;left:-6px;right:-6px;bottom:0;height:10px;background:#e85a5a;border-top:3px solid #ff8a8a;border-radius:5px}
+@media(min-width:900px){.mine-box{flex-direction:column;text-align:center}.mine img{width:150px}}
+/* ===== 架子 ===== */
+.tray{background:#2c62cd;border:7px solid #1a3e96;border-radius:22px;padding:12px 10px 8px;box-shadow:inset 0 6px 0 #6fa3ee55}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+@media(min-width:600px){.grid{grid-template-columns:repeat(6,1fr);gap:8px}}
+.slot{position:relative;padding-bottom:8px}
+.slot::after{content:"";position:absolute;left:-4px;right:-4px;bottom:0;height:14px;background:#163480;border-radius:5px}
+/* ===== 牌（翻轉動畫） ===== */
+.card{position:relative;z-index:1;aspect-ratio:1792/2304;perspective:800px;cursor:pointer;container-type:inline-size;-webkit-tap-highlight-color:transparent;border-radius:8px}
+.inner{position:absolute;inset:0;transform-style:preserve-3d;transition:transform .55s cubic-bezier(.4,.2,.2,1)}
+.card.f .inner{transform:rotateY(180deg)}
+.face{position:absolute;inset:0;border-radius:8px;overflow:hidden;backface-visibility:hidden;-webkit-backface-visibility:hidden;box-shadow:2px 3px 0 #12306f}
+.face img{width:100%;height:100%;object-fit:cover;display:block}
+/* 牌背：之後要換圖案，改這一塊 .back 就好 */
+.back{transform:rotateY(180deg);background:repeating-linear-gradient(135deg,#12204e 0 6px,#1a2c68 6px 12px);border:3px solid var(--gold);display:flex;align-items:center;justify-content:center}
+.back b{font-size:46cqw;color:var(--gold);line-height:1}
+.card.s{outline:3px solid var(--gold);outline-offset:2px}
+.guessing .card:hover{outline:3px solid #ff6b6b;outline-offset:2px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+/* ===== 角色資料：改這裡就能換成真實同事 =====
+   n=名字  img=似顏繪圖片路徑(例如 "img/mei.png"，留空會自動畫一個臉)  t=特徵標籤(要出現在 TAGS 裡) */
+const TAGS={
+ '戴眼鏡':'戴眼鏡嗎？','短髮':'是短髮嗎？','中長髮':'是中長髮（約到肩膀）嗎？','長髮':'是長髮（過肩）嗎？',
+ '有瀏海':'有瀏海嗎？','綁馬尾':'有綁馬尾嗎？','戴帽子':'戴著帽子嗎？',
+ '穿深色':'穿黑色或深色衣服嗎？','穿白色':'穿白色衣服嗎？','穿紫色':'穿紫色衣服嗎？','穿藍色':'穿藍色衣服嗎？'
+};
+const P=(n,t)=>({n,img:'img/'+n.toLowerCase()+'.jpg',t});
+const CH=[
+ P('SSU-HSIEN',['戴眼鏡','短髮','穿深色']),
+ P('CHIA-TING',['中長髮','有瀏海','穿紫色']),
+ P('CHENG-KANG',['短髮','穿深色']),
+ P('YING-JUNG',['綁馬尾','穿紫色']),
+ P('CHING-TIEN',['戴帽子','短髮','穿藍色']),
+ P('WEN-CHING',['綁馬尾','穿白色']),
+ P('TE-YEN',['短髮','穿紫色']),
+ P('I-LING',['戴眼鏡','短髮','有瀏海','穿紫色']),
+ P('MAN-FU',['戴眼鏡','短髮','穿深色']),
+ P('TING-YU',['戴眼鏡','短髮','穿白色']),
+ P('TZU-EN',['戴眼鏡','中長髮','穿藍色']),
+ P('CHIH-LING',['長髮','有瀏海','穿深色']),
+ P('CHENG-YU',['戴眼鏡','短髮','穿紫色']),
+ P('CHAO-HUI',['戴眼鏡','有瀏海','綁馬尾']),
+ P('HSIAO-YU',['戴眼鏡','長髮','穿深色']),
+ P('WEN-CHIN',['戴眼鏡','中長髮','穿深色']),
+ P('YUAN-YING',['長髮','有瀏海']),
+ P('LI-FANG',['戴眼鏡','中長髮','有瀏海','穿深色']),
+ P('CHIA-CHENG',['戴眼鏡','短髮','穿深色']),
+ P('LI-HUA',['戴眼鏡','中長髮','穿白色']),
+ P('CHEN-YUAN',['短髮','穿深色']),
+ P('CHING-YUN',['戴眼鏡','長髮','穿藍色']),
+ P('I-TING',['戴眼鏡','長髮','有瀏海']),
+ P('CHENG-YIN',['長髮','穿白色'])
+];
+/* ===== 狀態與連線 ===== */
+const S={phase:'lobby',mine:null,oppReady:false,turn:null,sub:'',q:null,log:[],msg:'',sel:null,flip:new Set(),end:null};
+let peer,conn,isHost=false,code='';
+const $=s=>document.querySelector(s);
+const send=o=>{if(conn&&conn.open)conn.send(o)};
+function setup(c){
+ conn=c;
+ const go=()=>{S.phase='pick';S.msg='';render()};
+ c.on('open',go);if(c.open)go();
+ c.on('data',onMsg);
+ c.on('close',()=>{if(S.phase!=='over'){S.msg='對方已離線';render()}});
+}
+function create(){
+ if(peer)peer.destroy();
+ const L='ABCDEFGHJKMNPQRSTUVWXYZ';
+ code=Array.from({length:4},()=>L[Math.random()*L.length|0]).join('');
+ isHost=true;peer=new Peer('ogw-'+code);
+ peer.on('open',()=>{S.msg='房間代碼：'+code+'（把代碼告訴對方，等他加入）';render()});
+ peer.on('connection',c=>{if(!conn)setup(c)});
+ peer.on('error',e=>{S.msg=e.type==='unavailable-id'?'代碼重複，請再按一次':'連線錯誤：'+e.type;render()});
+}
+function join(){
+ const v=$('#code').value.trim().toUpperCase();if(!v)return;
+ if(peer)peer.destroy();
+ isHost=false;peer=new Peer();
+ peer.on('open',()=>setup(peer.connect('ogw-'+v,{reliable:true})));
+ peer.on('error',e=>{S.msg=e.type==='peer-unavailable'?'找不到這個房間，請確認代碼':'連線錯誤：'+e.type;render()});
+ S.msg='連線中…';render();
+}
+/* ===== 遊戲流程 ===== */
+function confirmPick(){
+ S.mine=S.sel;send({k:'ready'});tryStart();render();
+}
+function tryStart(){
+ if(isHost&&S.phase==='pick'&&S.mine!==null&&S.oppReady){
+  const hf=Math.random()<.5;send({k:'start',hostFirst:hf});begin(hf);
+ }
+}
+function begin(hf){
+ S.phase='play';S.turn=(isHost===hf)?'me':'opp';S.sub=S.turn==='me'?'idle':'wait';S.flip=new Set();render();
+}
+function ask(q,key){
+ if(!q)return;S.q={t:q,key};S.sub='waitAns';send({k:'ask',q,key});render();
+}
+function askTag(){const k=$('#tag').value;ask(TAGS[k],k)}
+function askFree(){ask($('#free').value.trim().slice(0,60),null)}
+function answer(a){
+ S.log.push('對方問「'+S.q.t+'」→ 你答：'+(a?'是':'不是'));
+ send({k:'ans',a});S.turn='me';S.sub='idle';render();
+}
+function doGuess(i){
+ if(!confirm('確定要猜「'+CH[i].n+'」嗎？猜錯就輸了！'))return;
+ send({k:'guess',i});S.sub='waitRes';S.guessed=i;render();
+}
+function finish(win,text){S.phase='over';S.end={win,text};render()}
+function onMsg(m){
+ if(m.k==='ready'){S.oppReady=true;tryStart();if(S.phase==='pick')render()}
+ else if(m.k==='start')begin(m.hostFirst);
+ else if(m.k==='ask'&&typeof m.q==='string'){S.q={t:m.q.slice(0,60),key:m.key};S.sub='mustAnswer';render()}
+ else if(m.k==='ans'){S.log.push('你問「'+S.q.t+'」→ 對方答：'+(m.a?'是':'不是'));S.turn='opp';S.sub='wait';render()}
+ else if(m.k==='guess'){
+  const ok=m.i===S.mine;send({k:'res',ok,secret:S.mine});
+  const g=CH[m.i]?CH[m.i].n:'?';
+  finish(!ok,ok?'對方猜中了你的角色「'+CH[S.mine].n+'」，你輸了':'對方猜「'+g+'」，猜錯了，你贏了！你的角色是「'+CH[S.mine].n+'」');
+ }
+ else if(m.k==='res'){
+  const s=CH[m.secret]?CH[m.secret].n:'?';
+  finish(m.ok,m.ok?'猜中了！對方的角色就是「'+s+'」':'猜錯了⋯對方的角色其實是「'+s+'」');
+ }
+}
+function cc(i,el){
+ if(S.phase==='pick'){S.sel=i;render();return}
+ if(S.phase!=='play')return;
+ if(S.sub==='guess'){doGuess(i);return}
+ if(S.flip.has(i)){S.flip.delete(i)}else{S.flip.add(i)}
+ el.classList.toggle('f');
+}
+/* ===== 畫面 ===== */
+function grid(){
+ return '<div class="tray'+(S.sub==='guess'?' guessing':'')+'"><div class="grid">'+CH.map((c,i)=>`<div class="slot"><div class="card ${S.flip.has(i)?'f':''} ${S.phase==='pick'&&S.sel===i?'s':''}" onclick="cc(${i},this)"><div class="inner"><div class="face"><img src="${c.img}" alt="${c.n}"></div><div class="face back"><b>?</b></div></div></div></div>`).join('')+'</div></div>';
+}
+function mineBox(){
+ return `<div class="box mine-box"><div class="mine"><img src="${CH[S.mine].img}" alt=""></div><div><div class="hint">你的秘密角色（對方看不到）</div><div class="big" style="font-size:16px">${CH[S.mine].n}</div></div></div>`;
+}
+function panel(){
+ if(S.sub==='idle')return `<div class="box"><div class="big">輪到你了</div>
+  <select id="tag">${Object.keys(TAGS).map(k=>`<option value="${k}">${TAGS[k]}</option>`).join('')}</select><button onclick="askTag()">問</button><br>
+  <input id="free" maxlength="60" placeholder="或自己打問題（內部梗）"><button onclick="askFree()">問</button><br>
+  <button class="g" onclick="S.sub='guess';render()">我要猜答案</button></div>`;
+ if(S.sub==='waitAns')return `<div class="box">已問：「${S.q.t.replace(/</g,'&lt;')}」，等對方回答⋯</div>`;
+ if(S.sub==='mustAnswer'){
+  const h=S.q.key?`<div class="hint">參考：你的角色對這題是「${CH[S.mine].t.includes(S.q.key)?'是':'不是'}」</div>`:'';
+  return `<div class="box"><div class="big">對方問：</div><div style="font-size:18px;margin:6px 0">${S.q.t.replace(/</g,'&lt;')}</div>${h}<button onclick="answer(true)">是</button><button class="g" onclick="answer(false)">不是</button></div>`;
+ }
+ if(S.sub==='guess')return `<div class="box">點架子上的角色來猜，猜錯就輸了！<br><button class="g" onclick="S.sub='idle';render()">取消</button></div>`;
+ if(S.sub==='waitRes')return `<div class="box">等待結果⋯</div>`;
+ return `<div class="box">對方的回合，等他發問⋯</div>`;
+}
+function render(){
+ const wrap=side=>`<div class="wrap"><div class="side">${side}</div>${grid()}</div>`;
+ let h='<h1>🕵️ 辦公室猜猜我是誰</h1>';
+ const msg=S.msg?`<div class="hint">${S.msg}</div>`:'';
+ if(S.phase==='lobby'){
+  h+=`<div class="box"><button onclick="create()">建立房間</button><div style="margin:10px 0 4px">或輸入對方給你的代碼：</div>
+  <input id="code" maxlength="4" size="6" placeholder="ABCD" style="text-transform:uppercase"><button class="g" onclick="join()">加入</button>${msg}</div>`;
+ }else if(S.phase==='pick'){
+  h=wrap(h+`<div class="box"><div class="big">選你的秘密角色</div>${S.mine===null?'<div class="hint">點架子上的一張牌，再按確定</div><button onclick="confirmPick()" '+(S.sel===null?'disabled':'')+'>確定選他</button>':'<div class="hint">已選「'+CH[S.mine].n+'」，等對方選好⋯</div>'}${msg}</div>`);
+ }else if(S.phase==='play'){
+  h=wrap(h+mineBox()+panel()+(msg?`<div class="box">${msg}</div>`:'')+'<div class="hint" style="margin:6px 2px">點架子上的牌可以蓋牌／翻牌</div>'+(S.log.length?`<div class="box log">${S.log.slice(-6).map(x=>x.replace(/</g,'&lt;')).join('<br>')}</div>`:''));
+ }else if(S.phase==='over'){
+  h=wrap(h)+`<div class="ov"><div class="box"><div class="big">${S.end.win?'🎉 你贏了':'😵 你輸了'}</div><p>${S.end.text}</p><button onclick="location.reload()">再玩一局</button></div></div>`;
+ }
+ $('#app').innerHTML=h;
+}
+render();
+</script>
+</body>
+</html>
